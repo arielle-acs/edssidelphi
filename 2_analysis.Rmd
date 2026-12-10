@@ -1,13 +1,18 @@
 ---
 title: "Analysis"
 author: "Arielle Smith with Claude assistance"
-date: "2026-08-17"
+date: "2026-12-08"
 output: html_document
 ---
 
 ```{r setup}
 knitr::opts_knit$set(root.dir = "/Volumes/fsmresfiles/MSS/Schleider_Lab/jslab/ED SSI Delphi Study")
 setwd("/Volumes/fsmresfiles/MSS/Schleider_Lab/jslab/ED SSI Delphi Study")
+
+if(!require(patchwork)){install.packages('patchwork')}
+library(patchwork) 
+
+item_key <- read_csv("Data/item_key.csv", col_types = cols(.default = "c"))
 ```
 
 Phase 2 Round 1 analysis rules:
@@ -15,7 +20,7 @@ Phase 2 Round 1 analysis rules:
 - Rule 2 = Reassess/re-rate in Round 2: NOT already Endorsed, AND all four panels individually >= 70% Endorsed aka Rule 2a OR any one panel >= 80% Endorsed aka Rule 2b
 - Rule 3 = Dropped: Neither above condition met
 
-For Phase 2 Round 2, Rule 1 stays the same (unless the 80% threshold is lowered per a priori pre-registration amendment), and everything else is Dropped.
+For Phase 2 Round 2, Rule 1 changes to 75% threshold per a priori pre-registration amendment, and everything else is Dropped.
 
 Expert group labels:
 1=A researcher focused on eating disorders; 
@@ -31,7 +36,7 @@ Bridge item importance labels:
 5=Very important
 6=Essential
 
-Important note: Discovered during Round 2 that 70458 and 41737 is the same caregiver invited to the study twice. Ultimately dropped 41737 Round 1 data because 70458 Round 1 data was received first. For Rounds 2 and 3, only 70458 data will be collected. The main implication is that the items included to be re-rerated in Round 2 are different when 41737 is dropped (41737 was still included at the time the Round 2 survey was constructed). First, will present the calculations done with 41737 included because that is what was used to construct Round 2. Then will present the calculations done with 41737 dropped, for transparency.
+Important note: Discovered during Round 2 that 70458 and 41737 is the same caregiver invited to the study twice. Ultimately dropped 70458 Round 1 data because 41737 Round 1 data was received first. For Rounds 2 and 3, only 41737 data will be collected. The main implication is that the items included to be re-rerated in Round 2 are different when 70458 is dropped (70458 was still included at the time the Round 2 survey was constructed). First, will present the calculations done with 70458 included because that is what was used to construct Round 2. Then will present the calculations done with 70458 dropped, for transparency. (Updated note 12/8/26 to correct which response was dropped; typo originally but indeed dropped the response received later as planned).
 
 ```{r phase 2 round 1 calculations}
 #Part 1: Calculate % endorsement ("very important" = 5 or "essential" = 6) for each item, within each of the 4 expert groups individually 
@@ -243,7 +248,7 @@ bridgeidea_decision_tidy_r2_75pct <- bridgeidea_decision_wide_r2 %>%
     )
   )
 #6 new endorsed items, bringing total to 16 (including the 10 from round 1)
-#Will use this to get to minimum of 15
+#Will use this 75% threshold to get closer to 15 per pre-registration amendment
 ```
 
 ```{r phase 2 round 3 calculations}
@@ -265,23 +270,32 @@ phase2_round3 <- phase2_round3 %>%
     total_points = rowSums(across(all_of(rated_cols))))
 #Looks good!
 
-#Get mean points allocation for each item (by expert group)
-group_means <- phase2_round3 %>%
-  group_by(aim2r1_expert_group) %>%
-  summarize(across(all_of(rated_cols), mean), .groups = "drop")
+#Get mean and sd points allocation for each item by expert group
+group_stats <- phase2_round3 %>%
+  pivot_longer(all_of(rated_cols), names_to = "item", values_to = "points") %>%
+  group_by(aim2r1_expert_group, item) %>%
+  summarize(group_n = n(), #Number of participants in each group (to use in later weighted_sd calculation)
+            group_mean = mean(points), #Average points given to the item by members of a given expert group
+            group_sd   = sd(points), #SD of points among members of a given expert group (higher = more disagreement/variability within a given expert group)
+            .groups = "drop")
 
 #Make an object representing the value if points were distributed to each item equally 
 threshold <- 100 / length(rated_cols)   
 #6.25
 
-#Get mean points allocation for each item, equally weigthed across the four groups
-point_summary <- group_means %>%
-  pivot_longer(-aim2r1_expert_group,
-               names_to = "item", values_to = "group_mean") %>%
+#Get mean and sd points allocation for each item overall, equally weighted across the four groups
+point_summary <- group_stats %>%
   group_by(item) %>%
-  summarize(weighted_mean = mean(group_mean), .groups = "drop") %>%
-  mutate(priority = weighted_mean > threshold) %>% #Add a new column to show if the weighted mean is above the threshold
-  arrange(desc(weighted_mean)) 
+  summarize(
+    weighted_mean = mean(group_mean), 
+    weighted_sd = sqrt(               # weighted_sd = sqrt(average within-group variance + variance of group means)
+      mean(group_sd^2 * (group_n - 1) / group_n) +   # avg within-group variance
+      mean((group_mean - weighted_mean)^2)           # variance of group means
+    ),
+    between_group_sd = sd(group_mean), # SD of the four group means (higher = more disagreement/variability between the expert groups)
+    .groups = "drop") %>%
+  mutate(priority = weighted_mean > threshold) %>%  #Add a new column to show if the weighted mean is above the threshold
+  arrange(desc(weighted_mean))
 ```
 
 ```{r phase 1 demographics}
@@ -504,4 +518,200 @@ demo_freq(researchers_phase2, "aim2r1_res_workplace")
 demo_freq(researchers_phase2, "aim2r1_group_focus_r")
 demo_freq(researchers_phase2, "aim2r1_res_ed_type")
 demo_freq(researchers_phase2, "aim2r1_ed_res_topics")
+```
+
+```{r phase 2 histogram}
+
+#Building overall objects
+likert_labels <- c("1" = "Not Sure",
+                   "2" = "Not Important",
+                   "3" = "Slightly Important",
+                   "4" = "Moderately Important",
+                   "5" = "Very Important",
+                   "6" = "Essential")
+
+likert_colors <- c("Not Sure"             = "#BDBDBD",
+                   "Not Important"        = "#C6DBEF",
+                   "Slightly Important"   = "#9ECAE1",
+                   "Moderately Important" = "#6BAED6",
+                   "Very Important"       = "#3182BD",
+                   "Essential"            = "#08519C")
+
+component_levels <- c("Prevention", "Identification", "Initial Response",
+                      "Treatment", "Psychosocial and Recovery Support")
+
+#Building Phase 2 Round 1 component
+
+##Select Phase 2 Round 1 items
+r1_items <- phase2_round1_deduplicated %>%
+  select(contains("aim2r1_prvntion_"),
+         contains("aim2r1_ident_"),
+         contains("aim2r1_ir_"),
+         contains("aim2r1_treatmnt_"),
+         contains("aim2r1_psorsrpt_"))
+
+##Pivot longer and add care component column
+r1_items_long <- r1_items %>%
+  pivot_longer(cols = everything(),
+               names_to = "item",
+               values_to = "rating",
+               values_transform = as.character) %>%
+  mutate(carecomponent = case_when( 
+    str_detect(item, "aim2r1_prvntion_") ~ "Prevention",
+    str_detect(item, "aim2r1_ident_")    ~ "Identification",
+    str_detect(item, "aim2r1_ir_")     ~ "Initial Response",
+    str_detect(item, "aim2r1_treatmnt_") ~ "Treatment",
+    str_detect(item, "aim2r1_psorsrpt_") ~ "Psychosocial and Recovery Support"))
+
+##Drop NAs and set order of levels
+r1_items_long <- r1_items_long %>%
+  filter(!is.na(rating)) %>%
+  mutate(
+    rating = factor(rating,
+                    levels = c("1", "2", "3", "4", "5", "6"),
+                    labels = c("Not Sure", "Not Important", "Slightly Important",
+                               "Moderately Important", "Very Important", "Essential")),
+    carecomponent = factor(carecomponent,
+                       levels = c("Prevention", "Identification", "Initial Response",  "Treatment", "Psychosocial and Recovery Support")))
+
+##Calculate frequencies
+r1_counts <- r1_items_long %>%
+  count(carecomponent, item, rating)
+
+##Convert raw frequencies to response percentages (ie percent of sample that selects a given Likert response)
+r1_percentages <- r1_counts %>%
+  group_by(item) %>%
+  mutate(pct = n / sum(n) * 100) %>%
+  ungroup() %>%
+  mutate(item = str_remove(item, "aim2r1_")) 
+
+##Join with df that contains items with labels in specified order 
+r1_percentages_relabled <- r1_percentages %>%
+  left_join(item_key %>% select(item, item_label), by = "item") %>%
+  mutate(item_label = factor(item_label, levels = rev(item_key$item_label)))
+
+##Plot
+round1_plot <- ggplot(r1_percentages_relabled, aes(x = pct, y = item_label, fill = rating)) +
+  geom_col(width = 0.85, position = position_stack(reverse = TRUE)) +
+  facet_grid(carecomponent ~ ., scales = "free_y", space = "free_y",
+             switch = "y", labeller = label_wrap_gen(width = 15)) +
+  scale_fill_manual(values = likert_colors) +
+  labs(title = "Phase 2 Round 1", x = "Response Percentage", y = NULL, fill = "Response") +
+  theme_minimal() +
+  theme(panel.grid = element_blank(),
+      legend.position = "bottom",
+      strip.placement = "outside",
+      strip.text.y.left = element_text(angle = 0, hjust = 1, size = 12),
+      axis.text.y = element_text(size = 9, color = "black", lineheight = 0.8),
+      panel.spacing.y = unit(0.4, "lines")) 
+
+#Building Phase 2 Round 2 component
+
+##Select Phase 2 Round 2 items
+r2_items <- phase2_round2 %>%
+  select(contains("aim2r2_prvntion_"),
+         contains("aim2r2_ident_"),
+         contains("aim2r2_ir_"),
+         contains("aim2r2_treatmnt_"),
+         contains("aim2r2_psorsrpt_"))
+
+##Pivot longer and add care component column
+r2_items_long <- r2_items %>%
+  pivot_longer(cols = everything(),
+               names_to = "item",
+               values_to = "rating",
+               values_transform = as.character) %>%
+  mutate(carecomponent = case_when(
+    str_detect(item, "aim2r2_prvntion_") ~ "Prevention",
+    str_detect(item, "aim2r2_ident_")    ~ "Identification",
+    str_detect(item, "aim2r2_ir_")       ~ "Initial Response",
+    str_detect(item, "aim2r2_treatmnt_") ~ "Treatment",
+    str_detect(item, "aim2r2_psorsrpt_") ~ "Psychosocial and Recovery Support"))
+
+##Drop NAs and set order of levels
+r2_items_long <- r2_items_long %>%
+  filter(!is.na(rating)) %>%
+  mutate(
+    rating = factor(rating,
+                    levels = c("1", "2", "3", "4", "5", "6"),
+                    labels = likert_labels),
+    carecomponent = factor(carecomponent, levels = component_levels))
+
+##Calculate frequencies
+r2_counts <- r2_items_long %>%
+  count(carecomponent, item, rating)
+
+##Convert raw frequencies to response percentages
+r2_percentages <- r2_counts %>%
+  group_by(item) %>%
+  mutate(pct = n / sum(n) * 100) %>%
+  ungroup() %>%
+  mutate(item = str_remove(item, "aim2r2_"))     # same names as Round 1, so item_key matches
+
+##Join labels and order (same item_key as Round 1)
+r2_percentages_relabled <- r2_percentages %>%
+  left_join(item_key %>% select(item, item_label), by = "item") %>%
+  mutate(item_label = factor(item_label, levels = rev(item_key$item_label)))
+
+##Pad Round 2 with invisible rows for items that didn't advance
+r2_padded <- r1_percentages_relabled %>%
+  distinct(carecomponent, item, item_label) %>%
+  filter(!item %in% r2_percentages_relabled$item) %>%     # items that didn't advance
+  mutate(rating = factor("Essential", levels = levels(r2_percentages_relabled$rating)),
+         n = 0,
+         pct = 0)
+r2_percentages_padded <- bind_rows(r2_percentages_relabled, r2_padded)
+
+#Combined plot
+
+##Combine rounds into one df
+both_percentages <- bind_rows(
+  r1_percentages_relabled %>% mutate(round = "Phase 2 Round 1"),
+  r2_percentages_padded   %>% mutate(round = "Phase 2 Round 2"))
+
+##Single plot, faceted by care component (rows) and round (columns)
+main_plot <- ggplot(both_percentages, aes(x = pct, y = item_label, fill = rating)) +
+  geom_col(width = 0.85, position = position_stack(reverse = TRUE)) +
+ facet_grid(carecomponent ~ round, scales = "free_y", space = "free_y",
+           switch = "y",
+           labeller = labeller(carecomponent = label_wrap_gen(width = 15))) +
+  scale_fill_manual(values = likert_colors) +
+  labs(x = "Response Percentage", y = NULL, fill = "Response") +
+  theme_minimal() +
+  theme(panel.grid = element_blank(),
+        strip.placement = "outside",
+        panel.spacing.y = unit(0.4, "lines"),
+        panel.spacing.x = unit(1.5, "lines"),
+        strip.text.y.left = element_text(angle = 0, hjust = 1, size = 12, color = "black"),  
+        strip.text.x = element_text(size = 15, color = "black"),                            
+        axis.text.y = element_text(size = 9, color = "black", lineheight = 0.8),             
+        axis.text.x = element_text(size = 10, color = "black"),
+        axis.title.x = element_text(size = 11, color = "black"),
+        legend.text = element_text(size = 10, color = "black"),
+        legend.title = element_text(size = 11, color = "black"))
+
+##Caption
+caption_text <- paste0(
+ "Note. Item labels begin with the intended target of each item: ",
+      "CEI = care-eligible individuals, Clin = clinicians, Carer = caregivers. ",
+      "Text in parentheses presents the care component and gap number each item addresses: ",
+      "P = Prevention, I = Identification, IR = Initial Response, ",
+      "T = Treatment, PRS = Psychosocial and Recovery Support. ",
+      "Refer to Supplement for full item text.")
+caption_plot <- ggplot() +
+  annotate("text", x = 0, y = 1, hjust = 0, vjust = 1, size = 3.5, color = "black",
+           label = stringr::str_wrap(caption_text, width = 85)) +
+  scale_x_continuous(limits = c(0, 1)) +
+  scale_y_continuous(limits = c(0, 1)) +
+  theme_void()
+
+##Layout: top = main plot, bottom = caption (left) + legend (right)
+design <- "AA
+           BC"
+
+combined_plot <- main_plot + caption_plot + guide_area() +
+  plot_layout(design = design, guides = "collect", heights = c(10, 1)) &
+  theme(legend.position = "bottom")
+
+ggsave("phase2_histogram.png", plot = combined_plot, width = 18, height = 14.5, dpi = 300)
 ```
