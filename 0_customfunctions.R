@@ -16,19 +16,25 @@ split_multiselect <- function(data, var) {
 #single-select: counts and percent of each response
 #multiple-select: n and percent selecting each response (assumes dummy coding)
 demo_freq <- function(data, var) {
-  dummy_cols <- str_subset(names(data), str_c("^", var, "_[0-9]+$")) 
-#Creates a search for variables like dem_race_1, dem_race_2 etc. because that is how dummy-coded multiple select variables can be identified 
-
-    if(length(dummy_cols) > 0) {
-#Asks whether the list has anything in it (a non-empty list means a multiple select variable was identified)
-    data %>%
-        select(all_of(dummy_cols)) %>%
-      summarize(across(everything(),
+  dummy_cols <- str_subset(names(data), str_c("^", var, "_[0-9]+$"))
+  total_n <- nrow(data)
+  
+  if (length(dummy_cols) > 0) {
+    #Multiple-select: percent of all rows, including NAs
+    answered_n <- sum(rowSums(!is.na(data[dummy_cols])) > 0)
+    
+    result <- data %>%
+      summarize(across(all_of(dummy_cols),
                        list(n = ~ sum(. == 1, na.rm = TRUE),
-                            percent = ~ mean(. == 1, na.rm = TRUE) * 100)))
+                            percent = ~ sum(. == 1, na.rm = TRUE) / total_n * 100)))
   } else {
-    data %>%
+    #Single-select: NAs stay in as their own row
+    answered_n <- sum(!is.na(data[[var]]))
+    
+    result <- data %>%
       count(across(all_of(var))) %>%
-      mutate(percent = (n / sum(n)) * 100)
+      mutate(percent = n / total_n * 100)
   }
+  
+  result %>% mutate(answered_n = answered_n, total_n = total_n)
 }
