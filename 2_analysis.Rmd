@@ -13,6 +13,8 @@ if(!require(patchwork)){install.packages('patchwork')}
 library(patchwork) 
 
 item_key <- read_csv("Data/item_key.csv", col_types = cols(.default = "c"))
+
+options(digits = 4, pillar.sigfig = 4)
 ```
 
 Phase 2 Round 1 analysis rules:
@@ -332,7 +334,7 @@ phase1_step1 %>%
             max = max(aim1s1_age_exact, na.rm = TRUE))
 
 #Race and ethnicity (overall, researchers, clinicians, carers, lived experience)
-demo_freq(phase1_step1, "aim1s1_race")
+demo_freq(phase1_step1, "aim1s1_race") 
 demo_freq(researchers_phase1, "aim1s1_race")
 demo_freq(clinicians_phase1, "aim1s1_race")
 demo_freq(carers_phase1, "aim1s1_race")
@@ -543,7 +545,7 @@ component_levels <- c("Prevention", "Identification", "Initial Response",
 #Building Phase 2 Round 1 component
 
 ##Select Phase 2 Round 1 items
-r1_items <- phase2_round1_deduplicated %>%
+r1_items <- phase2_round1_deduplicated %>% 
   select(contains("aim2r1_prvntion_"),
          contains("aim2r1_ident_"),
          contains("aim2r1_ir_"),
